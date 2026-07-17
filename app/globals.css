@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #0e1117;
+  --ink-raised: #171c26;
+  --ink-line: #2a3140;
+  --paper: #ece7dd;
+  --paper-dim: #a9a397;
+  --highlighter: #f2c230;
+  --highlighter-dim: #7a621e;
+  --teal: #4fd1c5;
+  --coral: #fb7185;
+
+  --font-display: var(--font-display);
+  --font-body: var(--font-body);
+  --font-mono: var(--font-mono);
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-ink-raised: var(--ink-raised);
+  --color-ink-line: var(--ink-line);
+  --color-paper: var(--paper);
+  --color-paper-dim: var(--paper-dim);
+  --color-highlighter: var(--highlighter);
+  --color-highlighter-dim: var(--highlighter-dim);
+  --color-teal: var(--teal);
+  --color-coral: var(--coral);
+  --font-display: var(--font-display);
+  --font-body: var(--font-body);
+  --font-mono: var(--font-mono);
+}
+
+body {
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-body);
+}
+
+.mark {
+  background-image: linear-gradient(transparent 60%, var(--highlighter) 60%);
+  background-repeat: no-repeat;
+  padding: 0 2px;
+}
+
+.card-flip-inner {
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.4, 0.2, 0.2, 1);
+}
+
+.card-flipped .card-flip-inner {
+  transform: rotateY(180deg);
+}
+
+.card-face {
+  backface-visibility: hidden;
+}
+
+.card-back {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-flip-inner {
+    transition: none;
+  }
+}
