@@ -24,15 +24,27 @@ export default function Home() {
     setError(null);
     try {
       const res = await fetch("/api/generate", { method: "POST", body: formData });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Something went wrong.");
+      let data: any = null;
+      try {
+        data = await res.json();
+      } catch {
+        // Handle non-JSON response from proxy or network
+      }
+      if (!res.ok) {
+        throw new Error(data?.error || `Request failed (${res.status}): ${res.statusText}`);
+      }
+      if (!data) throw new Error("Received an empty response from server.");
       setSuite(data);
       setTab("timeline");
       setTimelineDone(true);
       setFlashcardsDone(false);
       setQuizDone(false);
     } catch (e: any) {
-      setError(e.message || "Something went wrong.");
+      const msg =
+        e?.message === "Failed to fetch"
+          ? "Network error or request timed out. If you uploaded a large file, try a smaller document or paste text directly."
+          : e?.message || "Something went wrong.";
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -131,7 +143,7 @@ export default function Home() {
       )}
       <footer className="w-full text-center py-6 text-[11px] font-mono text-paper-dim border-t border-ink-line/40 mt-auto shrink-0">
         <p className="mb-1">Created by <span className="text-paper font-semibold">Veera Pradeepthi Kamichetty</span></p>
-        <p>Powered by <span className="text-highlighter">Google Gemini 3.5 Flash</span></p>
+        <p>Powered by <span className="text-highlighter">Google Gemini 3.8 Flash</span></p>
       </footer>
     </main>
   );

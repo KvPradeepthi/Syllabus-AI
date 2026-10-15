@@ -119,17 +119,32 @@ export async function POST(req: NextRequest) {
       contentParts.push({ text: `Here is the study material:\n\n${pastedText}` });
     }
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
-      contents: [{ role: "user", parts: contentParts }],
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: RESPONSE_SCHEMA,
-      },
-    });
+    const modelsToTry = ["gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3-flash-preview"];
+    let text = "";
+    let lastError: any = null;
 
-    const text = response.text;
+    for (const modelName of modelsToTry) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: [{ role: "user", parts: contentParts }],
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: RESPONSE_SCHEMA,
+          },
+        });
+        if (response.text) {
+          text = response.text;
+          break;
+        }
+      } catch (err: any) {
+        lastError = err;
+        console.warn(`Model ${modelName} failed, trying fallback:`, err?.message || err);
+      }
+    }
+
     if (!text) {
+      if (lastError) throw lastError;
       return NextResponse.json({ error: "Gemini returned an empty response." }, { status: 502 });
     }
 
@@ -147,7 +162,15 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     console.error("Generate error:", err);
 
-    const errMessage = String(err?.message || "").toLowerCase();
+    let rawMsg = String(err?.message || "");
+    try {
+      const parsedMsg = JSON.parse(rawMsg);
+      if (parsedMsg?.error?.message) {
+        rawMsg = parsedMsg.error.message;
+      }
+    } catch {}
+
+    const errMessage = rawMsg.toLowerCase();
     const status = err?.status || err?.statusCode || err?.status_code;
 
     if (
@@ -160,6 +183,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "Gemini API rate limit hit. Please wait a few seconds and try again." },
         { status: 429 }
+      );
+    }
+
+    if (
+      status === 503 ||
+      errMessage.includes("503") ||
+      errMessage.includes("high demand") ||
+      errMessage.includes("unavailable")
+    ) {
+      return NextResponse.json(
+        { error: "Gemini models are currently experiencing high demand. Please try again in a moment." },
+        { status: 503 }
       );
     }
 
@@ -178,7 +213,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: err?.message || "Something went wrong while generating your study suite." },
+      { error: rawMsg || "Something went wrong while generating your study suite." },
       { status: 500 }
     );
   }
