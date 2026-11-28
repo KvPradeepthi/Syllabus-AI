@@ -281,4 +281,176 @@ describe("POST /api/generate", () => {
       else process.env.VERCEL = prevVercel;
     }
   });
+
+  it("passes abortSignal and httpOptions.timeout to SDK and clears timers cleanly on success", async () => {
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
+    generateContentMock.mockResolvedValueOnce({ text: JSON.stringify(VALID_SUITE) });
+
+    const res = await POST(makeFormRequest({ text: "Week 1: Vector spaces" }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-SyllabusAI-Attempts")).toBeNull();
+
+    const callConfig = generateContentMock.mock.calls[0][0].config;
+    expect(callConfig.abortSignal).toBeInstanceOf(AbortSignal);
+    expect(callConfig.abortSignal.aborted).toBe(false);
+    expect(callConfig.httpOptions?.timeout).toBe(25_000);
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+    clearTimeoutSpy.mockRestore();
+  });
+
+  it("aborts timed-out primary attempt via AbortSignal and succeeds on fallback model", async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    try {
+      let capturedSignal: AbortSignal | undefined;
+      generateContentMock
+        .mockImplementationOnce((args: { config?: { abortSignal?: AbortSignal } }) => {
+          capturedSignal = args.config?.abortSignal;
+          return new Promise(() => {
+            // Intentionally never resolves to simulate hanging upstream call
+          });
+        })
+        .mockResolvedValueOnce({ text: JSON.stringify(VALID_SUITE) });
+
+      const pendingRes = POST(makeFormRequest({ text: "SECRET_SYLLABUS_NOTES" }));
+      await vi.advanceTimersByTimeAsync(25_000);
+
+      const res = await pendingRes;
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { modelUsed: string };
+      expect(body.modelUsed).toBe("gemini-3.8-flash");
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(generateContentMock).toHaveBeenCalledTimes(2);
+      expect(res.headers.get("X-SyllabusAI-Attempts")).toBeNull();
+
+      const summaryLogs = JSON.stringify(infoSpy.mock.calls);
+      expect(summaryLogs).toContain("Generate fallback summary:");
+      expect(summaryLogs).toContain("gemini-3.1-flash-lite");
+      expect(summaryLogs).toContain("gemini-3.8-flash");
+      expect(summaryLogs).not.toContain("SECRET_SYLLABUS_NOTES");
+      expect(summaryLogs).not.toContain("test-api-key");
+    } finally {
+      warnSpy.mockRestore();
+      infoSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("enforces cumulative route budget and returns 504 when budget is exhausted across attempts", async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      generateContentMock.mockImplementation(
+        () =>
+          new Promise(() => {
+            // Never resolves; relies on AbortController timeout + route budget
+          })
+      );
+
+      const pendingRes = POST(makeFormRequest({ text: "Long syllabus text" }));
+      await vi.advanceTimersByTimeAsync(25_000);
+      await vi.advanceTimersByTimeAsync(25_000);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      const res = await pendingRes;
+      expect(res.status).toBe(504);
+      // After 25s + 25s = 50s (< 52s), 3rd attempt gets remaining ~2s and finishes on route budget
+      expect(generateContentMock.mock.calls.length).toBeLessThanOrEqual(3);
+      expect(generateContentMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      warnSpy.mockRestore();
+      errSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("aborts immediately on client request cancellation without running fallback models", async () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const reqController = new AbortController();
+
+    try {
+      let sdkSignal: AbortSignal | undefined;
+      generateContentMock.mockImplementationOnce(
+        (args: { config?: { abortSignal?: AbortSignal } }) => {
+          sdkSignal = args.config?.abortSignal;
+          return new Promise(() => {
+            // Wait for request cancel
+          });
+        }
+      );
+
+      const req = new NextRequest("http://localhost:3000/api/generate", {
+        method: "POST",
+        body: (() => {
+          const fd = new FormData();
+          fd.append("text", "Syllabus content");
+          return fd;
+        })(),
+        signal: reqController.signal,
+      });
+
+      const pendingRes = POST(req);
+      await new Promise((r) => setTimeout(r, 20));
+      reqController.abort();
+
+      const res = await pendingRes;
+      expect(res.status).toBe(499);
+      expect(sdkSignal?.aborted).toBe(true);
+      expect(generateContentMock).toHaveBeenCalledTimes(1);
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
+
+  it("logs safe structured per-model diagnostics without leaking API keys, raw errors, or user input", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      generateContentMock
+        .mockRejectedValueOnce({
+          status: 404,
+          message: JSON.stringify({
+            error: {
+              code: 404,
+              status: "NOT_FOUND",
+              message: "models/gemini-3.1-flash-lite is not found with AIzaSecretRawKey",
+            },
+          }),
+        })
+        .mockRejectedValueOnce({
+          status: 503,
+          message: JSON.stringify({
+            error: { code: 503, status: "UNAVAILABLE", message: "Upstream busy USER_SECRET_TEXT" },
+          }),
+        })
+        .mockRejectedValueOnce({
+          status: 429,
+          message: JSON.stringify({
+            error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded" },
+          }),
+        });
+
+      const res = await POST(makeFormRequest({ text: "USER_SECRET_TEXT" }));
+      expect(res.status).toBe(429);
+      expect(res.headers.get("X-SyllabusAI-Attempts")).toBeNull();
+
+      const serializedLogs = JSON.stringify([...warnSpy.mock.calls, ...errSpy.mock.calls]);
+      expect(serializedLogs).toContain("invalid_model");
+      expect(serializedLogs).toContain("NOT_FOUND");
+      expect(serializedLogs).toContain("unavailable");
+      expect(serializedLogs).toContain("rate_limit");
+      expect(serializedLogs).toContain("RESOURCE_EXHAUSTED");
+      expect(serializedLogs).not.toContain("AIzaSecretRawKey");
+      expect(serializedLogs).not.toContain("USER_SECRET_TEXT");
+      expect(serializedLogs).not.toContain("test-api-key");
+    } finally {
+      warnSpy.mockRestore();
+      errSpy.mockRestore();
+    }
+  });
 });
