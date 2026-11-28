@@ -1,8 +1,11 @@
 @import "tailwindcss";
 
 :root {
+  /* Color palette */
   --ink: #0e1117;
+  --ink-sunken: #090b10;
   --ink-raised: #171c26;
+  --ink-hover: #1e2533;
   --ink-line: #2a3140;
   --paper: #ece7dd;
   --paper-dim: #a9a397;
@@ -11,14 +14,34 @@
   --teal: #4fd1c5;
   --coral: #fb7185;
 
+  /* Typography */
   --font-display: var(--font-display);
   --font-body: var(--font-body);
   --font-mono: var(--font-mono);
+
+  /* Radii */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-pill: 9999px;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.35);
+  --shadow-md: 0 8px 24px -4px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 20px 40px -8px rgb(0 0 0 / 0.6);
+  --shadow-glow: 0 0 0 1px rgb(242 194 48 / 0.25), 0 8px 24px -6px rgb(242 194 48 / 0.12);
+
+  /* Transitions */
+  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-base: 220ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 @theme inline {
   --color-ink: var(--ink);
+  --color-ink-sunken: var(--ink-sunken);
   --color-ink-raised: var(--ink-raised);
+  --color-ink-hover: var(--ink-hover);
   --color-ink-line: var(--ink-line);
   --color-paper: var(--paper);
   --color-paper-dim: var(--paper-dim);
@@ -38,7 +61,7 @@ body {
 }
 
 .mark {
-  background-image: linear-gradient(transparent 60%, var(--highlighter) 60%);
+  background-image: linear-gradient(transparent 68%, rgb(242 194 48 / 0.36) 68%);
   background-repeat: no-repeat;
   padding: 0 2px;
 }
@@ -61,7 +84,24 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
   .card-flip-inner {
     transition: none;
+  }
+
+  .animate-pulse,
+  .animate-spin {
+    animation: none;
   }
 }
