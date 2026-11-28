@@ -10,8 +10,8 @@ export type GeminiModelInfo = {
  * Order matters: the API route attempts each model sequentially on transient errors.
  */
 export const GEMINI_MODELS: readonly GeminiModelInfo[] = [
-  { id: "gemini-3.8-flash", label: "Google Gemini 3.8 Flash" },
   { id: "gemini-3.1-flash-lite", label: "Google Gemini 3.1 Flash Lite" },
+  { id: "gemini-3.8-flash", label: "Google Gemini 3.8 Flash" },
   { id: "gemini-3-flash-preview", label: "Google Gemini 3 Flash Preview" },
 ] as const;
 

@@ -5,8 +5,8 @@ Turn any syllabus, PDF, markdown document, image, or messy lecture notes into a 
 ## Core Capabilities
 
 - **AI Study Suite Generation (`POST /api/generate`):** Server-side Gemini pipeline using structured JSON outputs (`responseSchema`) with automatic model fallback configured in `lib/gemini-config.ts`:
-  1. `gemini-3.8-flash` (Google Gemini 3.8 Flash)
-  2. `gemini-3.1-flash-lite` (Google Gemini 3.1 Flash Lite)
+  1. `gemini-3.1-flash-lite` (Google Gemini 3.1 Flash Lite)
+  2. `gemini-3.8-flash` (Google Gemini 3.8 Flash)
   3. `gemini-3-flash-preview` (Google Gemini 3 Flash Preview)
 - **Study Workspace & Timeline:** Multi-plan dashboard, interactive topic timeline with status tracking (`pending` / `in_progress` / `completed`), difficulty & revision flags, search/filter/sort, and structured multi-note topic editor.
 - **Spaced-Repetition Flashcards:** 3D flip cards, keyboard shortcuts (`Space`, `ArrowLeft`, `ArrowRight`), shuffle, topic filter, mastery tracking, and scheduled spaced-repetition intervals.

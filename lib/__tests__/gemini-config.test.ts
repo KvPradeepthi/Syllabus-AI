@@ -11,6 +11,16 @@ import {
 } from "@/lib/gemini-config";
 
 describe("gemini-config", () => {
+  describe("GEMINI_MODELS", () => {
+    it("orders gemini-3.1-flash-lite first ahead of fallback models", () => {
+      expect(GEMINI_MODELS.map((m) => m.id)).toEqual([
+        "gemini-3.1-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3-flash-preview",
+      ]);
+    });
+  });
+
   describe("getGeminiModelLabel", () => {
     it("returns the canonical label for configured models", () => {
       for (const model of GEMINI_MODELS) {

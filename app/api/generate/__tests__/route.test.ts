@@ -99,7 +99,19 @@ describe("POST /api/generate", () => {
     expect(generateContentMock).not.toHaveBeenCalled();
   });
 
-  it("falls back on transient 503 error and reports the actual modelUsed", async () => {
+  it("succeeds directly on primary gemini-3.1-flash-lite without fallback", async () => {
+    generateContentMock.mockResolvedValueOnce({ text: JSON.stringify(VALID_SUITE) });
+
+    const res = await POST(makeFormRequest({ text: "Week 1: Vector spaces" }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { subject: string; modelUsed: string };
+    expect(body.subject).toBe("Linear Algebra");
+    expect(body.modelUsed).toBe("gemini-3.1-flash-lite");
+    expect(generateContentMock).toHaveBeenCalledTimes(1);
+    expect(generateContentMock.mock.calls[0][0].model).toBe("gemini-3.1-flash-lite");
+  });
+
+  it("falls back on transient 503 error to gemini-3.8-flash and reports actual modelUsed", async () => {
     generateContentMock
       .mockRejectedValueOnce({ status: 503, message: "Service unavailable" })
       .mockResolvedValueOnce({ text: JSON.stringify(VALID_SUITE) });
@@ -108,8 +120,35 @@ describe("POST /api/generate", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { subject: string; modelUsed: string };
     expect(body.subject).toBe("Linear Algebra");
-    expect(body.modelUsed).toBe("gemini-3.1-flash-lite");
+    expect(body.modelUsed).toBe("gemini-3.8-flash");
     expect(generateContentMock).toHaveBeenCalledTimes(2);
+    expect(generateContentMock.mock.calls.map((c) => c[0].model)).toEqual([
+      "gemini-3.1-flash-lite",
+      "gemini-3.8-flash",
+    ]);
+  });
+
+  it("falls back across timeout errors to secondary/preview models and returns 504 on complete timeout", async () => {
+    generateContentMock
+      .mockRejectedValueOnce({ status: 504, message: "Model request timed out." })
+      .mockRejectedValueOnce({ status: 504, message: "Model request timed out." })
+      .mockResolvedValueOnce({ text: JSON.stringify(VALID_SUITE) });
+
+    const fallbackRes = await POST(makeFormRequest({ text: "Week 1: Vector spaces" }));
+    expect(fallbackRes.status).toBe(200);
+    const fallbackBody = (await fallbackRes.json()) as { modelUsed: string };
+    expect(fallbackBody.modelUsed).toBe("gemini-3-flash-preview");
+    expect(generateContentMock.mock.calls.map((c) => c[0].model)).toEqual([
+      "gemini-3.1-flash-lite",
+      "gemini-3.8-flash",
+      "gemini-3-flash-preview",
+    ]);
+
+    generateContentMock.mockReset();
+    generateContentMock.mockRejectedValue({ status: 504, message: "Model request timed out." });
+    const failRes = await POST(makeFormRequest({ text: "Week 1: Vector spaces" }));
+    expect(failRes.status).toBe(504);
+    expect(generateContentMock).toHaveBeenCalledTimes(3);
   });
 
   it("does not retry non-retryable 400 errors across fallback models", async () => {
