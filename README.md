@@ -1,60 +1,56 @@
 # SyllabusAI — Interactive Student Learning Nexus
 
-Upload a chaotic syllabus/notes → get a study timeline, flashcards, and an instantly-graded quiz.
+Turn any syllabus, PDF, markdown document, image, or messy lecture notes into a structured study timeline, spaced-repetition flashcards, instantly graded practice/exam quizzes, and a persistent personal study workspace.
 
-## Setup (do this first, ~5 min)
+## Core Capabilities
 
-1. **Get a free Gemini API key**: go to https://aistudio.google.com/apikey, sign in with a Google
-   account, click "Create API key". No credit card needed.
+- **AI Study Suite Generation (`POST /api/generate`):** Server-side Gemini pipeline using structured JSON outputs (`responseSchema`) with automatic model fallback configured in `lib/gemini-config.ts`:
+  1. `gemini-3.8-flash` (Google Gemini 3.8 Flash)
+  2. `gemini-3.1-flash-lite` (Google Gemini 3.1 Flash Lite)
+  3. `gemini-3-flash-preview` (Google Gemini 3 Flash Preview)
+- **Study Workspace & Timeline:** Multi-plan dashboard, interactive topic timeline with status tracking (`pending` / `in_progress` / `completed`), difficulty & revision flags, search/filter/sort, and structured multi-note topic editor.
+- **Spaced-Repetition Flashcards:** 3D flip cards, keyboard shortcuts (`Space`, `ArrowLeft`, `ArrowRight`), shuffle, topic filter, mastery tracking, and scheduled spaced-repetition intervals.
+- **Quiz Engine (Practice & Exam Modes):** Question navigator, review flags, elapsed timer (paused automatically when switching tabs), submission confirmation, detailed results review, retry incorrect/unanswered/topic flows, and multi-attempt history.
+- **Study Analytics & Insights:** Real local study metrics, quiz trend chart, flashcard mastery breakdown, weak-topic corroboration analysis, and 28-day activity calendar.
+- **Personal Saved Workspace:** Unified view of topic notes, shuffle-safe bookmarks (for topics, flashcards, and quiz questions), and validated external `http://` / `https://` study resources.
 
-2. **Install dependencies**:
+## Local Setup
+
+1. **Get a Gemini API key:** Visit [Google AI Studio](https://aistudio.google.com/apikey) and create an API key.
+2. **Install dependencies:**
    ```bash
-   cd syllabusai
    npm install
    ```
-
-3. **Add your key**: create a file called `.env.local` in the project root with:
+3. **Configure environment variables:** Copy `.env.example` to `.env.local` and set your server-side key:
+   ```bash
+   GEMINI_API_KEY=your_gemini_api_key_here
    ```
-   GEMINI_API_KEY=your_key_here
-   ```
-
-4. **Run it**:
+   > Never prefix `GEMINI_API_KEY` with `NEXT_PUBLIC_` or commit `.env.local`.
+4. **Run locally:**
    ```bash
    npm run dev
    ```
-   Open http://localhost:3000
+   Open [http://localhost:3000](http://localhost:3000).
 
-## Deploying for the demo
+## Deployment Notes (Vercel)
 
-Push to GitHub, import into Vercel (vercel.com), add `GEMINI_API_KEY` as an environment
-variable in the Vercel project settings. Deploy takes about 2 minutes. Having a live URL
-also protects you if venue Wi-Fi is dicey — you can screen-share from your phone's hotspot
-as backup.
+1. Push to GitHub and import the repository into [Vercel](https://vercel.com).
+2. Add `GEMINI_API_KEY` under **Project Settings → Environment Variables**.
+3. **Runtime & Timeout Compatibility:** `app/api/generate/route.ts` uses `runtime = "nodejs"` with `maxDuration = 60` and an internal `52s` cumulative route budget across fallback attempts. Note that Vercel Hobby plans default to shorter function execution limits unless Fluid Compute / Pro `maxDuration` applies.
+4. **Upload Limits & Security:** Inline file uploads are capped at `4 MB` (`120,000` characters for pasted/text files) on both client and server to stay within Vercel's `4.5 MB` serverless body limit. Uploaded binary files are validated via magic bytes (`%PDF-`, PNG, JPEG, GIF, WEBP, HEIC/HEIF) and processed transiently in memory—never saved on the server filesystem.
+5. **Rate Limiting Caveat:** `lib/rate-limit.ts` provides a best-effort in-memory per-IP limit (`12 requests / 10 minutes`). Because serverless containers do not share memory across instances or cold starts, configure Vercel Firewall / WAF rules or Redis-backed rate limiting for high-traffic public production.
 
-## What's already built
+## Privacy & Data Handling
 
-- `app/api/generate/route.ts` — server route that sends the uploaded PDF/text to
-  `gemini-2.5-flash` using a strict JSON schema (`responseSchema`), so the model can't return
-  malformed output mid-demo.
-- `components/UploadZone.tsx` — drag-and-drop file upload + paste-text fallback.
-- `components/Timeline.tsx`, `Flashcards.tsx`, `Quiz.tsx` — the three interactive views.
-- Flashcards flip in 3D, quiz grades instantly client-side and shows explanations per question.
+- **What is sent externally:** When you submit a syllabus file or pasted text for generation, its content is sent server-side to the Google Gemini API solely to build your study suite. SyllabusAI does not log your syllabus text, filenames, notes, or API keys.
+- **What stays local:** All generated study plans, topic progress, notes, bookmarks, saved links, flashcard reviews, quiz history, and analytics are stored exclusively in your browser's `localStorage` (`syllabusai.store.v1`) with cross-tab synchronization—there is no SyllabusAI server database or user account.
+- **Browser storage limits:** Clearing browser site storage removes your saved study plans, and data does not sync across separate browsers or devices.
 
-## Before you present (do these — they matter for judging)
+## Verification Scripts
 
-1. **Test with 2-3 real, messy documents**, not just one clean sample. Scanned/multi-column
-   PDFs are the biggest risk area.
-2. **Record a 60-90 second backup video** of the full upload → timeline → flashcards → quiz
-   flow, in case Wi-Fi or the API is flaky during your live slot.
-3. **Add attribution** in your pitch: "Powered by Google Gemini 2.5 Flash" — the hackathon
-   rules require transparent AI attribution.
-4. If you have time left after the core flow works: add a progress bar / streak counter to the
-   quiz for extra "gamified" polish — this is the last-priority item, don't start it until
-   the core flow is bulletproof.
-
-## Known limits to be upfront about if asked
-
-- Handwritten/scanned notes with poor image quality may produce lower-quality timelines —
-  Gemini's OCR is good but not perfect.
-- Free tier rate limit is generous but not unlimited — don't spam-generate during testing
-  right before your demo slot.
+```bash
+npx tsc --noEmit   # TypeScript check
+npm run lint       # ESLint check
+npm test           # Vitest + React Testing Library suite
+npm run build      # Production Next.js build
+```
