@@ -3,6 +3,7 @@ export type TimelineItem = {
   topic: string;
   summary: string;
   estimatedMinutes: number;
+  subtopics?: string[];
 };
 
 export type Flashcard = {
@@ -22,4 +23,5 @@ export type StudySuite = {
   timeline: TimelineItem[];
   flashcards: Flashcard[];
   quiz: QuizQuestion[];
+  modelUsed?: string;
 };
