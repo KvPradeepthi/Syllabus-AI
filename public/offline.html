@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0e1117" />
+    <title>Offline — SyllabusAI</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #0e1117;
+        color: #ece7dd;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      main {
+        max-width: 480px;
+        width: 100%;
+        background: #171c26;
+        border: 1px solid #2a3140;
+        border-radius: 16px;
+        padding: 28px;
+        box-shadow: 0 20px 40px -8px rgb(0 0 0 / 0.6);
+      }
+      .eyebrow {
+        margin: 0 0 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #f2c230;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 24px;
+        line-height: 1.25;
+      }
+      p {
+        margin: 0 0 20px;
+        color: #a9a397;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      button {
+        appearance: none;
+        border: none;
+        border-radius: 10px;
+        background: #f2c230;
+        color: #0e1117;
+        font-weight: 600;
+        font-size: 14px;
+        padding: 10px 16px;
+        cursor: pointer;
+      }
+      a {
+        display: inline-flex;
+        align-items: center;
+        border: 1px solid #2a3140;
+        border-radius: 10px;
+        color: #ece7dd;
+        text-decoration: none;
+        font-size: 14px;
+        padding: 10px 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">SyllabusAI · Offline</p>
+      <h1>You are currently offline</h1>
+      <p>
+        This page was not cached before you went offline. Reconnect to the internet to load
+        SyllabusAI or generate new study plans with Gemini. Once loaded online, your saved
+        study plans, notes, flashcards, quizzes, and analytics remain available offline.
+      </p>
+      <div class="actions">
+        <button type="button" onclick="window.location.reload()">Try again</button>
+        <a href="/">Go to workspace</a>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,52 +1,141 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import AnalyticsView from "@/components/AnalyticsView";
+import Dashboard from "@/components/Dashboard";
+import { PwaStatusBar } from "@/components/PwaStatusBar";
+import SavedWorkspace, { type WorkspaceNavigationTarget } from "@/components/SavedWorkspace";
+import StudyWorkspace from "@/components/StudyWorkspace";
 import UploadZone from "@/components/UploadZone";
-import Timeline from "@/components/Timeline";
-import Flashcards from "@/components/Flashcards";
-import Quiz from "@/components/Quiz";
-import { StudySuite } from "@/lib/types";
+import { ErrorState, ToastProvider, useToast } from "@/components/ui";
+import { usePwaStatus } from "@/hooks/usePwaStatus";
+import { useStudyStore } from "@/hooks/useStudyStore";
+import { getGeminiModelLabel, validateStudySuite } from "@/lib/gemini-config";
+import type { StudyTab, SyllabusStoreState } from "@/lib/storage";
+import type { StudySuite } from "@/lib/types";
 
-type Tab = "timeline" | "flashcards" | "quiz";
+const CLIENT_GENERATE_TIMEOUT_MS = 65_000;
 
-export default function Home() {
-  const [suite, setSuite] = useState<StudySuite | null>(null);
+type AppView = "dashboard" | "upload" | "study" | "analytics" | "workspace";
+
+type StudyFocusTarget = {
+  topicOrder: number | null;
+  cardIndex: number | null;
+  questionIndex: number | null;
+  nonce: number;
+};
+
+function HomeContent() {
+  const {
+    hydrated,
+    plans,
+    activePlan,
+    activityLog,
+    storageWarning,
+    addPlan,
+    selectPlan,
+    deletePlan,
+    recordQuizAttempt,
+    setTopicStatus,
+    toggleTopicFlag,
+    setTopicNote,
+    saveTopicNote,
+    deleteTopicNote,
+    toggleBookmark,
+    removeBookmark,
+    saveStudyMaterial,
+    deleteStudyMaterial,
+    recordFlashcardReview,
+    exportBackup,
+    restoreBackupState,
+    dismissStorageWarning,
+  } = useStudyStore();
+
+  const { toast } = useToast();
+  const pwa = usePwaStatus();
+
+  const [view, setView] = useState<AppView>("dashboard");
+  const [tab, setTab] = useState<StudyTab>("timeline");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("timeline");
+  const generatingRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
 
-  const [timelineDone, setTimelineDone] = useState(true);
-  const [flashcardsDone, setFlashcardsDone] = useState(false);
-  const [quizDone, setQuizDone] = useState(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   async function generate(formData: FormData) {
+    if (generatingRef.current) return;
+    if (!pwa.isOnline || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+      setError("You appear to be offline. Internet connectivity is required to generate a study plan.");
+      return;
+    }
+    generatingRef.current = true;
     setLoading(true);
     setError(null);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, CLIENT_GENERATE_TIMEOUT_MS);
+
     try {
-      const res = await fetch("/api/generate", { method: "POST", body: formData });
-      let data: any = null;
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        body: formData,
+        signal: controller.signal,
+      });
+      let data: (StudySuite & { error?: string }) | null = null;
       try {
-        data = await res.json();
+        data = (await res.json()) as StudySuite & { error?: string };
       } catch {
         // Handle non-JSON response from proxy or network
       }
       if (!res.ok) {
-        throw new Error(data?.error || `Request failed (${res.status}): ${res.statusText}`);
+        throw new Error(data?.error || `Request failed (${res.status}). Please try again.`);
       }
-      if (!data) throw new Error("Received an empty response from server.");
-      setSuite(data);
+      if (!data || !validateStudySuite(data)) {
+        throw new Error("Received an incomplete or unexpected study plan response. Please try again.");
+      }
+
+      if (!mountedRef.current) return;
+      const created = addPlan(data);
       setTab("timeline");
-      setTimelineDone(true);
-      setFlashcardsDone(false);
-      setQuizDone(false);
-    } catch (e: any) {
-      const msg =
-        e?.message === "Failed to fetch"
-          ? "Network error or request timed out. If you uploaded a large file, try a smaller document or paste text directly."
-          : e?.message || "Something went wrong.";
+      setView("study");
+      toast({
+        title: "Study plan ready",
+        description: `Saved "${created.suite.subject}" to your workspace.`,
+        variant: "success",
+      });
+    } catch (e: unknown) {
+      if (!mountedRef.current) return;
+      const errName = e instanceof Error ? e.name : "";
+      const errMessage = e instanceof Error ? e.message : "";
+      let msg = errMessage || "Something went wrong. Please try again.";
+      if (timedOut || errName === "AbortError") {
+        msg = "Generation timed out. If you uploaded a large file, try a smaller document or paste text directly.";
+      } else if (errMessage === "Failed to fetch") {
+        msg = "Network error while contacting the server. Check your connection and try again.";
+      }
       setError(msg);
     } finally {
-      setLoading(false);
+      clearTimeout(timeoutId);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      generatingRef.current = false;
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -62,89 +151,255 @@ export default function Home() {
     generate(fd);
   }
 
-  function changeTab(t: Tab) {
-    setTab(t);
-    if (t === "timeline") setTimelineDone(true);
-    if (t === "flashcards") setFlashcardsDone(true);
+  const [focusTarget, setFocusTarget] = useState<StudyFocusTarget>({
+    topicOrder: null,
+    cardIndex: null,
+    questionIndex: null,
+    nonce: 0,
+  });
+
+  function handleOpenPlan(planId: string, initialTab: StudyTab = "timeline") {
+    selectPlan(planId);
+    setTab(initialTab);
+    setFocusTarget((prev) => ({
+      topicOrder: null,
+      cardIndex: null,
+      questionIndex: null,
+      nonce: prev.nonce,
+    }));
+    setView("study");
   }
 
-  const progressCount = (timelineDone ? 1 : 0) + (flashcardsDone ? 1 : 0) + (quizDone ? 1 : 0);
-  const progressPercent = Math.round((progressCount / 3) * 100);
+  function handleNavigateFromWorkspace(target: WorkspaceNavigationTarget) {
+    selectPlan(target.planId);
+    setTab(target.tab);
+    setFocusTarget((prev) => ({
+      topicOrder: typeof target.topicOrder === "number" ? target.topicOrder : null,
+      cardIndex: typeof target.cardIndex === "number" ? target.cardIndex : null,
+      questionIndex: typeof target.questionIndex === "number" ? target.questionIndex : null,
+      nonce: prev.nonce + 1,
+    }));
+    setView("study");
+  }
+
+  function handleDeletePlan(planId: string) {
+    const target = plans.find((p) => p.id === planId);
+    deletePlan(planId);
+    if (target) {
+      toast({
+        title: "Study plan removed",
+        description: `Deleted "${target.suite.subject}" from local storage.`,
+        variant: "info",
+      });
+    }
+  }
+
+  function handleRestoreBackup(nextState: SyllabusStoreState) {
+    const result = restoreBackupState(nextState);
+    if (result.ok) {
+      toast({
+        title: "Backup restored",
+        description: "Workspace data was restored from your backup file.",
+        variant: "success",
+      });
+    }
+    return result;
+  }
+
+  const effectiveView: AppView = view === "study" && !activePlan ? "dashboard" : view;
+  const activeModelLabel =
+    effectiveView === "study" ? getGeminiModelLabel(activePlan?.suite.modelUsed) : null;
 
   return (
-    <main className="flex-1 flex flex-col">
-      {!suite ? (
-        <div className="flex-1 flex items-center justify-center px-6 py-16">
+    <>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-[var(--radius-md)] focus:bg-highlighter focus:px-4 focus:py-2 focus:font-mono focus:text-xs focus:font-semibold focus:text-ink focus:shadow-[var(--shadow-md)] focus:outline-none focus:ring-2 focus:ring-ink"
+      >
+        Skip to main content
+      </a>
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col outline-none">
+      <PwaStatusBar
+        isOnline={pwa.isOnline}
+        canInstall={pwa.canInstall}
+        updateAvailable={pwa.updateAvailable}
+        onInstall={pwa.promptInstall}
+        onDismissInstall={pwa.dismissInstallPrompt}
+        onApplyUpdate={pwa.applyUpdate}
+        onDismissUpdate={pwa.dismissUpdate}
+      />
+      {storageWarning && effectiveView !== "dashboard" && (
+        <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-6">
+          <ErrorState
+            title="Storage notice"
+            message={storageWarning}
+            onRetry={dismissStorageWarning}
+            retryLabel="Dismiss"
+          />
+        </div>
+      )}
+
+      {effectiveView === "dashboard" && (
+        <div className="flex-1">
+          <Dashboard
+            hydrated={hydrated}
+            plans={plans}
+            activePlan={activePlan}
+            storageWarning={storageWarning}
+            onDismissStorageWarning={dismissStorageWarning}
+            onGenerateNew={() => {
+              setError(null);
+              setView("upload");
+            }}
+            onOpenPlan={handleOpenPlan}
+            onDeletePlan={handleDeletePlan}
+            onOpenAnalytics={() => setView("analytics")}
+            onOpenWorkspace={() => setView("workspace")}
+            onExportBackup={exportBackup}
+            onRestoreBackup={handleRestoreBackup}
+          />
+        </div>
+      )}
+
+      {effectiveView === "workspace" && (
+        <SavedWorkspace
+          hydrated={hydrated}
+          plans={plans}
+          activePlan={activePlan}
+          onBackToDashboard={() => setView("dashboard")}
+          onGenerateNew={() => {
+            setError(null);
+            setView("upload");
+          }}
+          onNavigateToTarget={handleNavigateFromWorkspace}
+          onSaveTopicNote={(planId, input) => {
+            saveTopicNote(planId, input);
+            toast({ title: "Note saved", variant: "success" });
+          }}
+          onDeleteTopicNote={(planId, noteId) => {
+            deleteTopicNote(planId, noteId);
+            toast({ title: "Note deleted", variant: "info" });
+          }}
+          onRemoveBookmark={(planId, bookmarkId) => {
+            removeBookmark(planId, bookmarkId);
+            toast({ title: "Bookmark removed", variant: "info" });
+          }}
+          onSaveMaterial={(planId, input) => {
+            saveStudyMaterial(planId, input);
+            toast({ title: "Study material saved", variant: "success" });
+          }}
+          onDeleteMaterial={(planId, materialId) => {
+            deleteStudyMaterial(planId, materialId);
+            toast({ title: "Material deleted", variant: "info" });
+          }}
+        />
+      )}
+
+      {effectiveView === "analytics" && (
+        <div className="flex-1">
+          <AnalyticsView
+            hydrated={hydrated}
+            plans={plans}
+            activePlan={activePlan}
+            activityLog={activityLog}
+            onBackToDashboard={() => setView("dashboard")}
+            onGenerateNew={() => {
+              setError(null);
+              setView("upload");
+            }}
+            onOpenPlanSection={handleOpenPlan}
+          />
+        </div>
+      )}
+
+      {effectiveView === "upload" && (
+        <div className="flex-1 flex items-center justify-center px-6 py-12 sm:py-16">
           <UploadZone
             onSubmitFile={handleFile}
             onSubmitText={handleText}
             loading={loading}
             error={error}
+            isOnline={pwa.isOnline}
             onClearError={() => setError(null)}
+            onBackToDashboard={() => {
+              setError(null);
+              setView("dashboard");
+            }}
           />
         </div>
-      ) : (
-        <div className="max-w-3xl mx-auto w-full px-6 py-10 flex-1">
-          <div className="flex items-center justify-between mb-8">
-            <div>
-              <p className="font-mono text-xs tracking-widest text-highlighter uppercase mb-1">
-                SyllabusAI
-              </p>
-              <h1 className="font-display text-2xl font-semibold text-paper">{suite.subject}</h1>
-            </div>
-            <button
-              onClick={() => {
-                setSuite(null);
-                setTimelineDone(true);
-                setFlashcardsDone(false);
-                setQuizDone(false);
-              }}
-              className="font-mono text-xs uppercase tracking-wide text-paper-dim hover:text-paper border border-ink-line rounded-full px-3 py-1.5 transition-colors"
-            >
-              New upload
-            </button>
-          </div>
-
-          <div className="mb-6 bg-ink-raised border border-ink-line rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="font-mono text-xs uppercase tracking-wider text-paper-dim">Study Progress</span>
-              <span className="font-mono text-xs text-highlighter font-semibold">
-                {progressCount}/3 sections complete
-              </span>
-            </div>
-            <div className="w-full sm:w-48 h-1.5 bg-ink-line rounded-full overflow-hidden">
-              <div
-                className="h-full bg-highlighter transition-all duration-500 ease-out"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="flex w-full mb-8 border-b border-ink-line">
-            {(["timeline", "flashcards", "quiz"] as Tab[]).map((t) => (
-              <button
-                key={t}
-                onClick={() => changeTab(t)}
-                className={`flex-1 py-3 text-center font-mono text-xs uppercase tracking-wide border-b-2 -mb-px transition-colors ${
-                  tab === t
-                    ? "border-highlighter text-highlighter"
-                    : "border-transparent text-paper-dim hover:text-paper"
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-
-          {tab === "timeline" && <Timeline items={suite.timeline} />}
-          {tab === "flashcards" && <Flashcards cards={suite.flashcards} />}
-          {tab === "quiz" && <Quiz questions={suite.quiz} onSubmit={() => setQuizDone(true)} />}
-        </div>
       )}
+
+      {effectiveView === "study" && activePlan && (
+        <StudyWorkspace
+          plan={activePlan}
+          activeTab={tab}
+          onTabChange={setTab}
+          onBackToDashboard={() => setView("dashboard")}
+          onNewUpload={() => {
+            setError(null);
+            setView("upload");
+          }}
+          onOpenWorkspace={() => setView("workspace")}
+          focusedTopicOrder={focusTarget.topicOrder}
+          focusedCardIndex={focusTarget.cardIndex}
+          focusedQuestionIndex={focusTarget.questionIndex}
+          focusNonce={focusTarget.nonce}
+          onQuizAttemptSubmit={(attempt) => {
+            recordQuizAttempt(activePlan.id, attempt);
+          }}
+          onSetTopicStatus={(order, status) => {
+            setTopicStatus(activePlan.id, order, status);
+          }}
+          onToggleTopicFlag={(order, flag) => {
+            toggleTopicFlag(activePlan.id, order, flag);
+          }}
+          onSetTopicNote={(order, note) => {
+            setTopicNote(activePlan.id, order, note);
+          }}
+          onSaveTopicNote={(input) => {
+            saveTopicNote(activePlan.id, input);
+          }}
+          onDeleteTopicNote={(noteId) => {
+            deleteTopicNote(activePlan.id, noteId);
+          }}
+          onToggleBookmark={(input) => {
+            const added = toggleBookmark(activePlan.id, input);
+            toast({
+              title: added ? "Added to bookmarks" : "Bookmark removed",
+              variant: added ? "success" : "info",
+            });
+          }}
+          onReviewFlashcard={(cardIndex, response) => {
+            recordFlashcardReview(activePlan.id, cardIndex, response);
+          }}
+        />
+      )}
+
       <footer className="w-full text-center py-6 text-[11px] font-mono text-paper-dim border-t border-ink-line/40 mt-auto shrink-0">
-        <p className="mb-1">Created by <span className="text-paper font-semibold">Veera Pradeepthi Kamichetty</span></p>
-        <p>Powered by <span className="text-highlighter">Google Gemini 3.8 Flash</span></p>
+        <p className="mb-1">
+          Created by <span className="text-paper font-semibold">Veera Pradeepthi Kamichetty</span>
+        </p>
+        <p>
+          {activeModelLabel ? (
+            <>
+              Generated with <span className="text-highlighter">{activeModelLabel}</span>
+            </>
+          ) : (
+            <>
+              Powered by <span className="text-highlighter">Google Gemini</span>
+            </>
+          )}
+        </p>
       </footer>
     </main>
+    </>
+  );
+}
+
+export default function Home() {
+  return (
+    <ToastProvider>
+      <HomeContent />
+    </ToastProvider>
   );
 }
